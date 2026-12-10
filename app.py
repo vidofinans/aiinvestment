@@ -173,73 +173,125 @@ def analyze_impact(title):
         return "Bred markedspåvirkning – relevant for din globale ETF."
     return "Generel markedspåvirkning."
 
+def calculate_current_risk(df):
+    """Beregn nuværende risiko-niveau baseret på portefølje"""
+    if df is None or df.empty or "Værdi DKK" not in df.columns:
+        return 5
+    total = df["Værdi DKK"].sum()
+    if total == 0:
+        return 5
+    etf_mask = df["Navn"].str.contains("ETF|Amundi|All Country|World", case=False, na=False)
+    etf_pct = df.loc[etf_mask, "Værdi DKK"].sum() / total * 100
+    # Højere enkeltaktie-andel = højere risiko
+    if etf_pct >= 75:
+        return 3
+    elif etf_pct >= 55:
+        return 5
+    elif etf_pct >= 40:
+        return 7
+    else:
+        return 8
+
 def render_portfolio_insight(df, total_value):
     st.subheader("Portefølje-indsigt")
     
-    # Risiko-profil slider
-    st.markdown("#### Din risiko-profil")
+    current_risk = calculate_current_risk(df)
+    
+    col_btn, col_info = st.columns([1, 3])
+    with col_btn:
+        if st.button("Sæt til min nuværende profil", type="primary"):
+            st.session_state.risk_level = current_risk
+            st.rerun()
+    with col_info:
+        st.caption(f"Din nuværende portefølje svarer cirka til risiko-niveau **{current_risk}/10**.")
+    
+    # Risiko-profil slider (med session state)
+    if "risk_level" not in st.session_state:
+        st.session_state.risk_level = current_risk
+    
     risk_level = st.slider(
         "Hvor meget risiko vil du tage?",
-        min_value=1, max_value=10, value=5, step=1,
-        help="1 = Meget lav risiko (mest ETF), 10 = Høj risiko (flere enkeltaktier)"
+        min_value=1, max_value=10, 
+        value=st.session_state.risk_level, 
+        step=1,
+        key="risk_slider",
+        help="1 = Meget lav risiko (mest ETF), 10 = Høj risiko (flere enkeltaktier og vækst)"
     )
+    st.session_state.risk_level = risk_level
     
-    # Dynamiske anbefalinger baseret på risiko
+    # Dynamiske anbefalinger
     if risk_level <= 3:
         risk_label = "Lav"
-        etf_rec = "70-85%"
+        etf_rec = "75-90%"
         expected_return = "4-6% årligt"
         volatility = "Lav"
-        comment = "Fokus på stabilitet og lav volatilitet. Primært global ETF."
-    elif risk_level <= 7:
+        focus = "Fokusér på brede globale ETF’er og stabile udbytteaktier. Undgå enkeltaktier med høj volatilitet."
+        suggestions = "Behold og øg din globale ETF. Overvej at reducere HDFC, hvis du vil sænke risikoen yderligere."
+    elif risk_level <= 6:
         risk_label = "Moderat"
-        etf_rec = "55-70%"
+        etf_rec = "55-75%"
         expected_return = "6-9% årligt"
         volatility = "Moderat"
-        comment = "Balance mellem stabilitet og vækst. ETF som kerne + udvalgte enkeltaktier."
+        focus = "Balance mellem global ETF og udvalgte enkeltaktier. Teknologi og kvalitet kan indgå i begrænset omfang."
+        suggestions = "Din nuværende blanding er tæt på dette. Du kan øge ETF’en lidt eller holde status quo."
     else:
         risk_label = "Høj"
-        etf_rec = "40-55%"
-        expected_return = "8-12% årligt"
+        etf_rec = "35-55%"
+        expected_return = "8-13% årligt"
         volatility = "Højere"
-        comment = "Højere potentiale, men også større udsving. Flere enkeltaktier."
+        focus = "Fokusér på vækstsektorer som teknologi, emerging markets og udvalgte enkeltaktier med højere potentiale."
+        suggestions = "Du kan øge andelen af enkeltaktier (f.eks. mere i teknologi eller emerging markets som HDFC). Forvent større udsving."
     
     col1, col2, col3 = st.columns(3)
-    col1.metric("Din risiko-profil", risk_label, f"Niveau {risk_level}/10")
-    col2.metric("Anbefalet ETF-andel", etf_rec, "Baseret på din profil")
+    col1.metric("Valgt risiko-profil", risk_label, f"Niveau {risk_level}/10")
+    col2.metric("Anbefalet ETF-andel", etf_rec)
     col3.metric("Forventet afkast", expected_return, f"Volatilitet: {volatility}")
     
-    # Konkrete scenarier
-    st.markdown("#### Hvad kan der ske med din portefølje?")
-    st.caption("Konkrete eksempler på, hvordan markederne kan påvirke dig over 1-3 år.")
+    # Graf: Risiko vs. potentiale
+    st.markdown("#### Potentiale vs. usikkerhed")
+    risk_data = pd.DataFrame({
+        "Risiko": ["Lav (1-3)", "Moderat (4-6)", "Høj (7-10)"],
+        "Forventet afkast": [5, 7.5, 10.5],
+        "Usikkerhed (udsvingsbredde)": [4, 8, 14]
+    })
+    fig = px.bar(risk_data, x="Risiko", y=["Forventet afkast", "Usikkerhed (udsvingsbredde)"],
+                 barmode="group", title="Jo højere risiko, jo højere potentiale – men også større udsving",
+                 color_discrete_sequence=["#4ecdc4", "#ff6b6b"])
+    fig.update_layout(height=380, yaxis_title="Procent årligt (illustrativt)")
+    st.plotly_chart(fig, use_container_width=True)
+    st.caption("Grafen viser det typiske forhold: Lav risiko giver mere forudsigeligt (men lavere) afkast. Høj risiko giver højere potentiale, men med større chance for både store gevinster og tab.")
     
+    # Konkrete forslag
+    st.markdown("#### Konkrete forslag til dig")
+    st.info(f"**Fokus ved denne profil:** {focus}")
+    st.warning(f"**Hvad du kan gøre:** {suggestions}")
+    
+    # Scenarier
+    st.markdown("#### Hvad kan der ske med din portefølje?")
     if risk_level <= 3:
         scenarios = [
-            ("Svagt marked", "-8 til -3%", "Markederne falder. Din portefølje falder mindre end gennemsnittet, fordi du har høj ETF-andel."),
-            ("Normalt marked", "+4 til +7%", "Markederne stiger moderat. Du får et stabilt, forudsigeligt afkast."),
-            ("Stærkt marked", "+8 til +12%", "Markederne stiger kraftigt. Du får et solidt afkast, men mindre end dem med højere risiko.")
+            ("Svagt marked", "-8 til -2%", "Din portefølje falder relativt lidt, fordi ETF-andelen er høj."),
+            ("Normalt marked", "+4 til +7%", "Stabilt og forudsigeligt afkast."),
+            ("Stærkt marked", "+7 til +11%", "Solidt afkast, men du får ikke det fulde opsving fra enkeltaktier.")
         ]
-    elif risk_level <= 7:
+    elif risk_level <= 6:
         scenarios = [
-            ("Svagt marked", "-15 til -5%", "Markederne falder. Enkeltaktierne kan trække dig mere ned end en ren ETF-portefølje."),
-            ("Normalt marked", "+5 til +9%", "Markederne stiger normalt. Du får et godt afkast med en fornuftig balance."),
-            ("Stærkt marked", "+10 til +16%", "Markederne stiger kraftigt. Dine enkeltaktier kan give ekstra løft.")
+            ("Svagt marked", "-15 til -5%", "Enkeltaktierne kan trække dig mere ned."),
+            ("Normalt marked", "+5 til +9%", "God balance mellem afkast og stabilitet."),
+            ("Stærkt marked", "+10 til +15%", "Dine enkeltaktier kan give ekstra løft.")
         ]
     else:
         scenarios = [
-            ("Svagt marked", "-25 til -10%", "Markederne falder. Du kan opleve store udsving på grund af enkeltaktierne."),
-            ("Normalt marked", "+6 til +11%", "Markederne stiger normalt. Højere potentiale, men også mere uro."),
-            ("Stærkt marked", "+12 til +20%", "Markederne stiger kraftigt. Enkeltaktierne kan give betydeligt ekstra afkast.")
+            ("Svagt marked", "-25 til -8%", "Du kan opleve store udsving. Vær forberedt på det."),
+            ("Normalt marked", "+6 til +12%", "Højere potentiale, men mere uro undervejs."),
+            ("Stærkt marked", "+12 til +22%", "Enkeltaktier og vækstsektorer kan give betydeligt ekstra afkast.")
         ]
     
     for title, ret, desc in scenarios:
-        with st.container():
-            st.markdown(f"**{title}** · Forventet afkast: **{ret}**")
-            st.caption(desc)
-            st.markdown("---")
+        st.markdown(f"**{title}** · {ret}")
+        st.caption(desc)
     
-    st.info(f"**Anbefaling til dig:** {comment}")
-    st.success("**Samlet:** Juster din portefølje løbende, så den matcher den risiko, du er komfortabel med. Med løbende indskud kan du bygge den op i dit eget tempo.")
+    st.success("**Samlet:** Brug slideren til at finde det niveau, du er komfortabel med. Appen justerer anbefalingerne med det samme.")
 
 # Main
 if uploaded_file is not None:
