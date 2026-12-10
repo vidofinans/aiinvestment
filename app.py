@@ -1,12 +1,14 @@
 import streamlit as st
 import pandas as pd
 import plotly.express as px
-from datetime import datetime
+import feedparser
+from datetime import datetime, timedelta
+import requests
 
 st.set_page_config(page_title="Investering AI", page_icon="📈", layout="wide")
 
 st.title("📈 Investering AI")
-st.caption("AI gør arbejdet – overblik, analyse, risiko og anbefalinger")
+st.caption("AI gør arbejdet – overblik, analyse, risiko, nyheder og portefølje-påvirkning")
 
 with st.sidebar:
     st.header("Upload portefølje")
@@ -17,7 +19,7 @@ with st.sidebar:
     st.markdown("• AI-analyse & kritik")
     st.markdown("• Aktie-specifik risiko")
     st.markdown("• Rebalancing-beregner")
-    st.markdown("• Nyheder + AI-konklusioner")
+    st.markdown("• Live nyheder + påvirkning")
 
 def parse_nordnet_csv(file):
     encodings = ["utf-16", "utf-16-le", "utf-8", "latin1", "cp1252", "iso-8859-1"]
@@ -101,6 +103,52 @@ def stock_specific_insights(df):
             insights.append("**HDFC Bank ADR**  \nIndisk storbank med højere volatilitet og valuta-risiko. Næste regnskab kan give større udsving. Hold øje med indisk makro, renter og ledelse.")
     return insights
 
+@st.cache_data(ttl=3600)
+def fetch_news():
+    queries = [
+        "stock market OR aktiemarked when:7d",
+        "Danske Bank when:7d",
+        "HDFC Bank when:7d",
+        "global markets OR emerging markets when:7d"
+    ]
+    all_news = []
+    for q in queries:
+        url = f"https://news.google.com/rss/search?q={q}&hl=da&gl=DK&ceid=DK:da"
+        try:
+            feed = feedparser.parse(url)
+            for entry in feed.entries[:5]:
+                pub = entry.get("published", "")
+                all_news.append({
+                    "title": entry.get("title", ""),
+                    "link": entry.get("link", ""),
+                    "published": pub,
+                    "summary": entry.get("summary", "")[:300] + "..." if entry.get("summary") else "",
+                    "query": q.split(" when")[0]
+                })
+        except Exception:
+            continue
+    # Remove duplicates roughly
+    seen = set()
+    unique = []
+    for n in all_news:
+        if n["title"] not in seen:
+            seen.add(n["title"])
+            unique.append(n)
+    return unique[:15]
+
+def analyze_impact(news_item, portfolio_names):
+    title = news_item["title"].lower()
+    impact = "Generel markedspåvirkning – kan påvirke globale ETF’er."
+    if any(word in title for word in ["danske bank", "danske"]):
+        impact = "Direkte relevant for din Danske Bank-position. Kan påvirke kursen ved regnskab, guidance eller kapitalnyheder."
+    elif any(word in title for word in ["hdfc", "india", "indien", "emerging"]):
+        impact = "Relevant for din HDFC-position. Indisk makro, renter eller bank-specifikke nyheder kan give større udsving."
+    elif any(word in title for word in ["rente", "inflation", "fed", "ecb", "centralbank"]):
+        impact = "Kan påvirke hele porteføljen, især den globale ETF og bankaktier (rentefølsomme)."
+    elif any(word in title for word in ["aktie", "market", "marked", "s&p", "nasdaq"]):
+        impact = "Bred markedspåvirkning – relevant for din globale ETF."
+    return impact
+
 # Main
 if uploaded_file is not None:
     df = parse_nordnet_csv(uploaded_file)
@@ -138,7 +186,7 @@ if uploaded_file is not None:
 
         # Rebalancing
         st.subheader("Rebalancing-beregner")
-        st.caption("Sæt mål-procenter og se, hvad du skal købe/sælge for at nå dem (med nuværende værdi).")
+        st.caption("Sæt mål-procenter og se, hvad du skal købe/sælge for at nå dem.")
         if "Navn" in df.columns:
             targets = {}
             for name in df["Navn"]:
@@ -153,26 +201,24 @@ if uploaded_file is not None:
                     action = "Køb" if diff > 0 else "Sælg"
                     st.write(f"- {name}: {action} ca. {abs(diff):,.0f} DKK")
 
+        # Live News + Impact
+        st.subheader("📰 Live nyheder (seneste uge) + portefølje-påvirkning")
+        with st.spinner("Henter nyheder..."):
+            news_list = fetch_news()
+        if news_list:
+            portfolio_names = [str(n).lower() for n in df["Navn"].tolist()] if "Navn" in df.columns else []
+            for item in news_list:
+                with st.expander(item["title"]):
+                    st.write(item["summary"])
+                    st.caption(f"Kilde: {item['published']}")
+                    impact = analyze_impact(item, portfolio_names)
+                    st.success(f"**Påvirkning på din portefølje:** {impact}")
+                    st.markdown(f"[Læs mere]({item['link']})")
+        else:
+            st.info("Kunne ikke hente nyheder lige nu. Prøv igen senere.")
+
 else:
     st.info("Upload din Nordnet CSV i sidebaren.")
 
-# News
 st.markdown("---")
-st.subheader("Nyheder + AI-konklusioner")
-news = [
-    ("Globale markeder: Renter og inflation",
-     "Afventende stemning mens centralbanker følger inflationsdata.",
-     "Kortsigtet volatilitet mulig i globale ETF’er. Langsigtet mindre relevant."),
-    ("Danske Bank: Positiv guidance",
-     "Stærk kapital og indsnævret positiv forventning for 2026.",
-     "Understøtter stabiliteten i din Danske Bank-position."),
-    ("Indien / HDFC",
-     "Vækst fortsætter, men fokus på marginer og ledelse.",
-     "Højere volatilitet. Makro-nyheder kan skabe udsving.")
-]
-for title, summary, impact in news:
-    with st.expander(title):
-        st.write(summary)
-        st.success(f"**AI-konklusion:** {impact}")
-
-st.caption("MVP · Ikke investeringsrådgivning · " + datetime.now().strftime("%d. %B %Y"))
+st.caption("MVP · Nyheder fra Google News · Ikke investeringsrådgivning · " + datetime.now().strftime("%d. %B %Y"))
