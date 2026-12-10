@@ -176,33 +176,70 @@ def analyze_impact(title):
 def render_portfolio_insight(df, total_value):
     st.subheader("Portefølje-indsigt")
     
+    # Risiko-profil slider
+    st.markdown("#### Din risiko-profil")
+    risk_level = st.slider(
+        "Hvor meget risiko vil du tage?",
+        min_value=1, max_value=10, value=5, step=1,
+        help="1 = Meget lav risiko (mest ETF), 10 = Høj risiko (flere enkeltaktier)"
+    )
+    
+    # Dynamiske anbefalinger baseret på risiko
+    if risk_level <= 3:
+        risk_label = "Lav"
+        etf_rec = "70-85%"
+        expected_return = "4-6% årligt"
+        volatility = "Lav"
+        comment = "Fokus på stabilitet og lav volatilitet. Primært global ETF."
+    elif risk_level <= 7:
+        risk_label = "Moderat"
+        etf_rec = "55-70%"
+        expected_return = "6-9% årligt"
+        volatility = "Moderat"
+        comment = "Balance mellem stabilitet og vækst. ETF som kerne + udvalgte enkeltaktier."
+    else:
+        risk_label = "Høj"
+        etf_rec = "40-55%"
+        expected_return = "8-12% årligt"
+        volatility = "Højere"
+        comment = "Højere potentiale, men også større udsving. Flere enkeltaktier."
+    
     col1, col2, col3 = st.columns(3)
-    col1.metric("Risiko-niveau", "Moderat", "Stabil kerne + enkeltaktier")
-    col2.metric("Anbefalet ETF-andel", "60-70%", "Langsigtet fundament")
-    col3.metric("Diversifikation", "God start", "Kan forbedres med tid")
+    col1.metric("Din risiko-profil", risk_label, f"Niveau {risk_level}/10")
+    col2.metric("Anbefalet ETF-andel", etf_rec, "Baseret på din profil")
+    col3.metric("Forventet afkast", expected_return, f"Volatilitet: {volatility}")
     
-    st.markdown("#### Potentiale-scenarier (1-3 år)")
-    scenario_data = pd.DataFrame({
-        "Scenarie": ["Bear", "Base", "Bull"],
-        "Forventet årlig afkast": [-5, 7, 12]
-    })
-    fig = px.bar(scenario_data, x="Scenarie", y="Forventet årlig afkast", 
-                 text="Forventet årlig afkast", color="Scenarie",
-                 color_discrete_map={"Bear": "#ff6b6b", "Base": "#4ecdc4", "Bull": "#45b7d1"},
-                 title="Illustrativt potentiale")
-    fig.update_traces(texttemplate="%{text}%", textposition="outside")
-    fig.update_layout(showlegend=False, height=350, margin=dict(t=40, b=20))
-    st.plotly_chart(fig, use_container_width=True)
-    st.caption("Scenarierne er illustrative og ikke garantier. Baseret på historiske mønstre for global aktieportefølje.")
+    # Konkrete scenarier
+    st.markdown("#### Hvad kan der ske med din portefølje?")
+    st.caption("Konkrete eksempler på, hvordan markederne kan påvirke dig over 1-3 år.")
     
-    st.markdown("#### Anbefalinger")
-    c1, c2 = st.columns(2)
-    with c1:
-        st.info("**Byg ETF’en op**  \nØg andelen af den globale ETF mod 60-70 % over tid. Det giver lavere omkostninger og bedre diversifikation.")
-    with c2:
-        st.warning("**Hold øje med enkeltaktier**  \nDanske Bank er relativt stabil. HDFC har højere volatilitet – følg indiske regnskaber og makro.")
+    if risk_level <= 3:
+        scenarios = [
+            ("Svagt marked", "-8 til -3%", "Markederne falder. Din portefølje falder mindre end gennemsnittet, fordi du har høj ETF-andel."),
+            ("Normalt marked", "+4 til +7%", "Markederne stiger moderat. Du får et stabilt, forudsigeligt afkast."),
+            ("Stærkt marked", "+8 til +12%", "Markederne stiger kraftigt. Du får et solidt afkast, men mindre end dem med højere risiko.")
+        ]
+    elif risk_level <= 7:
+        scenarios = [
+            ("Svagt marked", "-15 til -5%", "Markederne falder. Enkeltaktierne kan trække dig mere ned end en ren ETF-portefølje."),
+            ("Normalt marked", "+5 til +9%", "Markederne stiger normalt. Du får et godt afkast med en fornuftig balance."),
+            ("Stærkt marked", "+10 til +16%", "Markederne stiger kraftigt. Dine enkeltaktier kan give ekstra løft.")
+        ]
+    else:
+        scenarios = [
+            ("Svagt marked", "-25 til -10%", "Markederne falder. Du kan opleve store udsving på grund af enkeltaktierne."),
+            ("Normalt marked", "+6 til +11%", "Markederne stiger normalt. Højere potentiale, men også mere uro."),
+            ("Stærkt marked", "+12 til +20%", "Markederne stiger kraftigt. Enkeltaktierne kan give betydeligt ekstra afkast.")
+        ]
     
-    st.success("**Samlet vurdering**  \nFor nuftig start. Med løbende indskud kan du reducere koncentrationsrisikoen og bygge et solidt fundament.")
+    for title, ret, desc in scenarios:
+        with st.container():
+            st.markdown(f"**{title}** · Forventet afkast: **{ret}**")
+            st.caption(desc)
+            st.markdown("---")
+    
+    st.info(f"**Anbefaling til dig:** {comment}")
+    st.success("**Samlet:** Juster din portefølje løbende, så den matcher den risiko, du er komfortabel med. Med løbende indskud kan du bygge den op i dit eget tempo.")
 
 # Main
 if uploaded_file is not None:
