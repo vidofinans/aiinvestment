@@ -20,16 +20,26 @@ with st.sidebar:
     st.markdown("- Anbefalinger til de næste år")
 
 def parse_nordnet_csv(file):
+    encodings = ["utf-16", "utf-16-le", "utf-8", "latin1", "cp1252", "iso-8859-1"]
+    separators = ["\t", ";", ","]
+    
+    for enc in encodings:
+        for sep in separators:
+            try:
+                file.seek(0)
+                df = pd.read_csv(file, sep=sep, decimal=",", encoding=enc)
+                df.columns = df.columns.str.strip()
+                # Tjek om vi har de vigtige kolonner
+                if "Navn" in df.columns and ("Værdi DKK" in df.columns or "Værdi" in df.columns):
+                    return df
+            except Exception:
+                continue
+    
+    # Sidste forsøg med default
     try:
-        # Nordnet CSV er tab-separeret og har dansk decimal
+        file.seek(0)
         df = pd.read_csv(file, sep="\t", decimal=",")
-        # Rens og standardiser kolonnenavne
         df.columns = df.columns.str.strip()
-        required = ["Navn", "Antal", "Værdi DKK", "Ureal.afkast %"]
-        if not all(col in df.columns for col in required):
-            # Prøv alternativ parsing
-            df = pd.read_csv(file, sep=";", decimal=",")
-            df.columns = df.columns.str.strip()
         return df
     except Exception as e:
         st.error(f"Kunne ikke læse filen: {e}")
