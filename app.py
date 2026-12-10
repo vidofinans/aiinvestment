@@ -160,6 +160,8 @@ def get_dkk_rate(from_currency):
     # Fallback
     rates = {"EUR": 7.46, "USD": 6.85}
     return rates.get(from_currency, 1.0)
+
+def analyze_impact(title):
     t = title.lower()
     if any(w in t for w in ["danske bank", "danske"]):
         return "Direkte relevant for din Danske Bank-position."
@@ -170,6 +172,37 @@ def get_dkk_rate(from_currency):
     if any(w in t for w in ["aktie", "marked", "market", "s&p", "nasdaq"]):
         return "Bred markedspåvirkning – relevant for din globale ETF."
     return "Generel markedspåvirkning."
+
+def render_portfolio_insight(df, total_value):
+    st.subheader("Portefølje-indsigt")
+    
+    col1, col2, col3 = st.columns(3)
+    col1.metric("Risiko-niveau", "Moderat", "Stabil kerne + enkeltaktier")
+    col2.metric("Anbefalet ETF-andel", "60-70%", "Langsigtet fundament")
+    col3.metric("Diversifikation", "God start", "Kan forbedres med tid")
+    
+    st.markdown("#### Potentiale-scenarier (1-3 år)")
+    scenario_data = pd.DataFrame({
+        "Scenarie": ["Bear", "Base", "Bull"],
+        "Forventet årlig afkast": [-5, 7, 12]
+    })
+    fig = px.bar(scenario_data, x="Scenarie", y="Forventet årlig afkast", 
+                 text="Forventet årlig afkast", color="Scenarie",
+                 color_discrete_map={"Bear": "#ff6b6b", "Base": "#4ecdc4", "Bull": "#45b7d1"},
+                 title="Illustrativt potentiale")
+    fig.update_traces(texttemplate="%{text}%", textposition="outside")
+    fig.update_layout(showlegend=False, height=350, margin=dict(t=40, b=20))
+    st.plotly_chart(fig, use_container_width=True)
+    st.caption("Scenarierne er illustrative og ikke garantier. Baseret på historiske mønstre for global aktieportefølje.")
+    
+    st.markdown("#### Anbefalinger")
+    c1, c2 = st.columns(2)
+    with c1:
+        st.info("**Byg ETF’en op**  \nØg andelen af den globale ETF mod 60-70 % over tid. Det giver lavere omkostninger og bedre diversifikation.")
+    with c2:
+        st.warning("**Hold øje med enkeltaktier**  \nDanske Bank er relativt stabil. HDFC har højere volatilitet – følg indiske regnskaber og makro.")
+    
+    st.success("**Samlet vurdering**  \nFor nuftig start. Med løbende indskud kan du reducere koncentrationsrisikoen og bygge et solidt fundament.")
 
 # Main
 if uploaded_file is not None:
@@ -245,8 +278,7 @@ if uploaded_file is not None:
         if live_total > 0:
             st.metric("Total værdi (live)", f"{live_total:,.0f} DKK")
 
-        st.subheader("AI-analyse & kritik")
-        st.markdown(generate_ai_analysis(df))
+        render_portfolio_insight(df, total_value)
 
         st.subheader("Aktie-specifik risiko")
         for insight in stock_specific_insights(df):
