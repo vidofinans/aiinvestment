@@ -1,6 +1,7 @@
 import streamlit as st
 import pandas as pd
 import plotly.express as px
+import plotly.graph_objects as go
 import feedparser
 from datetime import datetime
 import requests
@@ -197,6 +198,10 @@ def render_portfolio_insight(df, total_value):
     
     current_risk = calculate_current_risk(df)
     
+    # Initialiser session state
+    if "risk_level" not in st.session_state:
+        st.session_state.risk_level = current_risk
+    
     col_btn, col_info = st.columns([1, 3])
     with col_btn:
         if st.button("Sæt til min nuværende profil", type="primary"):
@@ -205,61 +210,106 @@ def render_portfolio_insight(df, total_value):
     with col_info:
         st.caption(f"Din nuværende portefølje svarer cirka til risiko-niveau **{current_risk}/10**.")
     
-    # Risiko-profil slider (med session state)
-    if "risk_level" not in st.session_state:
-        st.session_state.risk_level = current_risk
-    
+    # Slider der bruger session state korrekt
     risk_level = st.slider(
         "Hvor meget risiko vil du tage?",
         min_value=1, max_value=10, 
         value=st.session_state.risk_level, 
         step=1,
-        key="risk_slider",
-        help="1 = Meget lav risiko (mest ETF), 10 = Høj risiko (flere enkeltaktier og vækst)"
+        key="risk_slider"
     )
-    st.session_state.risk_level = risk_level
+    # Opdater session state når slideren ændres
+    if risk_level != st.session_state.risk_level:
+        st.session_state.risk_level = risk_level
     
-    # Dynamiske anbefalinger
+    # Dynamiske anbefalinger + portefølje-specifik forklaring
+    # Analyse af nuværende holdings
+    has_etf = any("amundi" in str(n).lower() or "world" in str(n).lower() or "etf" in str(n).lower() for n in df["Navn"])
+    has_danske = any("danske" in str(n).lower() for n in df["Navn"])
+    has_hdfc = any("hdfc" in str(n).lower() for n in df["Navn"])
+    
     if risk_level <= 3:
         risk_label = "Lav"
         etf_rec = "75-90%"
+        expected_mid = 5
+        uncertainty = 3
         expected_return = "4-6% årligt"
         volatility = "Lav"
         focus = "Fokusér på brede globale ETF’er og stabile udbytteaktier. Undgå enkeltaktier med høj volatilitet."
         suggestions = "Behold og øg din globale ETF. Overvej at reducere HDFC, hvis du vil sænke risikoen yderligere."
+        why = "Din Amundi global-ETF forventes at give et stabilt afkast på ca. 6-8 % årligt over tid. Ved lav risiko vægter du den højt og reducerer de mere volatile enkeltaktier."
     elif risk_level <= 6:
         risk_label = "Moderat"
         etf_rec = "55-75%"
+        expected_mid = 7.5
+        uncertainty = 6
         expected_return = "6-9% årligt"
         volatility = "Moderat"
         focus = "Balance mellem global ETF og udvalgte enkeltaktier. Teknologi og kvalitet kan indgå i begrænset omfang."
         suggestions = "Din nuværende blanding er tæt på dette. Du kan øge ETF’en lidt eller holde status quo."
+        why = "Din globale ETF giver fundamentet (ca. 6-8 %). Danske Bank tilføjer stabilitet (ca. 6-8 %), mens HDFC kan løfte afkastet (ca. 8-12 %), men øger også udsvingene."
     else:
         risk_label = "Høj"
         etf_rec = "35-55%"
-        expected_return = "8-13% årligt"
+        expected_mid = 10
+        uncertainty = 9
+        expected_return = "8-12% årligt"
         volatility = "Højere"
         focus = "Fokusér på vækstsektorer som teknologi, emerging markets og udvalgte enkeltaktier med højere potentiale."
         suggestions = "Du kan øge andelen af enkeltaktier (f.eks. mere i teknologi eller emerging markets som HDFC). Forvent større udsving."
+        why = "Ved høj risiko vægter du mere i enkeltaktier. HDFC (emerging markets) har historisk højere potentiale (8-14 %), mens Danske Bank og ETF’en stadig giver stabilitet. Det samlede potentiale stiger, men med større udsving."
     
     col1, col2, col3 = st.columns(3)
     col1.metric("Valgt risiko-profil", risk_label, f"Niveau {risk_level}/10")
     col2.metric("Anbefalet ETF-andel", etf_rec)
     col3.metric("Forventet afkast", expected_return, f"Volatilitet: {volatility}")
     
-    # Graf: Risiko vs. potentiale
-    st.markdown("#### Potentiale vs. usikkerhed")
-    risk_data = pd.DataFrame({
-        "Risiko": ["Lav (1-3)", "Moderat (4-6)", "Høj (7-10)"],
-        "Forventet afkast": [5, 7.5, 10.5],
-        "Usikkerhed (udsvingsbredde)": [4, 8, 14]
-    })
-    fig = px.bar(risk_data, x="Risiko", y=["Forventet afkast", "Usikkerhed (udsvingsbredde)"],
-                 barmode="group", title="Jo højere risiko, jo højere potentiale – men også større udsving",
-                 color_discrete_sequence=["#4ecdc4", "#ff6b6b"])
-    fig.update_layout(height=380, yaxis_title="Procent årligt (illustrativt)")
+    # Forklaring baseret på dine aktier
+    st.info(f"**Hvorfor dette afkast?** {why}")
+    
+    # Bedre og dynamisk graf
+    st.markdown("#### Potentiale ved dit valgte risiko-niveau")
+    
+    low = expected_mid - uncertainty
+    high = expected_mid + uncertainty
+    
+    fig = go.Figure()
+    
+    # Usikkerhedsbånd
+    fig.add_trace(go.Scatter(
+        x=["Svagt marked", "Normalt marked", "Stærkt marked"],
+        y=[low, expected_mid, high],
+        mode="lines+markers",
+        name="Forventet afkast",
+        line=dict(color="#4ecdc4", width=4),
+        marker=dict(size=12)
+    ))
+    
+    # Usikkerhed som error bars
+    fig.add_trace(go.Scatter(
+        x=["Svagt marked", "Normalt marked", "Stærkt marked"],
+        y=[low, expected_mid, high],
+        mode="markers",
+        error_y=dict(
+            type="data",
+            array=[uncertainty*0.6, uncertainty*0.4, uncertainty*0.6],
+            visible=True,
+            color="#ff6b6b",
+            thickness=3
+        ),
+        marker=dict(size=0),
+        showlegend=False
+    ))
+    
+    fig.update_layout(
+        title=f"Illustrativt potentiale ved risiko-niveau {risk_level}/10",
+        yaxis_title="Forventet årligt afkast (%)",
+        height=400,
+        showlegend=True,
+        margin=dict(t=60, b=40)
+    )
     st.plotly_chart(fig, use_container_width=True)
-    st.caption("Grafen viser det typiske forhold: Lav risiko giver mere forudsigeligt (men lavere) afkast. Høj risiko giver højere potentiale, men med større chance for både store gevinster og tab.")
+    st.caption("Linjen viser det typiske afkast. De røde usikkerhedsbjælker viser, hvor meget det kan svinge. Jo højere risiko, jo større spredning.")
     
     # Konkrete forslag
     st.markdown("#### Konkrete forslag til dig")
@@ -270,28 +320,28 @@ def render_portfolio_insight(df, total_value):
     st.markdown("#### Hvad kan der ske med din portefølje?")
     if risk_level <= 3:
         scenarios = [
-            ("Svagt marked", "-8 til -2%", "Din portefølje falder relativt lidt, fordi ETF-andelen er høj."),
-            ("Normalt marked", "+4 til +7%", "Stabilt og forudsigeligt afkast."),
-            ("Stærkt marked", "+7 til +11%", "Solidt afkast, men du får ikke det fulde opsving fra enkeltaktier.")
+            ("Svagt marked", f"{low:.0f} til {low+2:.0f}%", "Din portefølje falder relativt lidt, fordi ETF-andelen er høj."),
+            ("Normalt marked", f"{expected_mid-1:.0f} til {expected_mid+1:.0f}%", "Stabilt og forudsigeligt afkast."),
+            ("Stærkt marked", f"{high-2:.0f} til {high:.0f}%", "Solidt afkast, men du får ikke det fulde opsving fra enkeltaktier.")
         ]
     elif risk_level <= 6:
         scenarios = [
-            ("Svagt marked", "-15 til -5%", "Enkeltaktierne kan trække dig mere ned."),
-            ("Normalt marked", "+5 til +9%", "God balance mellem afkast og stabilitet."),
-            ("Stærkt marked", "+10 til +15%", "Dine enkeltaktier kan give ekstra løft.")
+            ("Svagt marked", f"{low:.0f} til {low+4:.0f}%", "Enkeltaktierne kan trække dig mere ned."),
+            ("Normalt marked", f"{expected_mid-1.5:.0f} til {expected_mid+1.5:.0f}%", "God balance mellem afkast og stabilitet."),
+            ("Stærkt marked", f"{high-3:.0f} til {high:.0f}%", "Dine enkeltaktier kan give ekstra løft.")
         ]
     else:
         scenarios = [
-            ("Svagt marked", "-25 til -8%", "Du kan opleve store udsving. Vær forberedt på det."),
-            ("Normalt marked", "+6 til +12%", "Højere potentiale, men mere uro undervejs."),
-            ("Stærkt marked", "+12 til +22%", "Enkeltaktier og vækstsektorer kan give betydeligt ekstra afkast.")
+            ("Svagt marked", f"{low:.0f} til {low+6:.0f}%", "Du kan opleve store udsving. Vær forberedt på det."),
+            ("Normalt marked", f"{expected_mid-2:.0f} til {expected_mid+2:.0f}%", "Højere potentiale, men mere uro undervejs."),
+            ("Stærkt marked", f"{high-4:.0f} til {high:.0f}%", "Enkeltaktier og vækstsektorer kan give betydeligt ekstra afkast.")
         ]
     
     for title, ret, desc in scenarios:
         st.markdown(f"**{title}** · {ret}")
         st.caption(desc)
     
-    st.success("**Samlet:** Brug slideren til at finde det niveau, du er komfortabel med. Appen justerer anbefalingerne med det samme.")
+    st.success("**Samlet:** Brug slideren til at finde det niveau, du er komfortabel med. Appen justerer anbefalingerne og grafen med det samme.")
 
 # Main
 if uploaded_file is not None:
