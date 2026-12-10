@@ -154,14 +154,32 @@ if uploaded_file is not None:
             fig = px.pie(df, values="Værdi DKK", names="Navn", hole=0.4, title="Fordeling")
             st.plotly_chart(fig, use_container_width=True)
 
-        st.subheader("Holdings")
-        cols = [c for c in ["Navn", "Antal", "Seneste kurs", "Værdi DKK", "Ureal.afkast %", "Afkast DKK"] if c in df.columns]
-        st.dataframe(df[cols].style.format({
-            "Værdi DKK": "{:,.0f}",
-            "Ureal.afkast %": "{:.1f}%",
-            "Afkast DKK": "{:,.0f}",
-            "Seneste kurs": "{:.2f}"
-        }), use_container_width=True, hide_index=True)
+        st.subheader("Dine holdings")
+        # Visuel kort-layout i stedet for tabel
+        for _, row in df.iterrows():
+            name = str(row.get("Navn", "Ukendt"))
+            antal = row.get("Antal", 0)
+            kurs = row.get("Seneste kurs", 0)
+            vaerdi = row.get("Værdi DKK", 0)
+            afkast_pct = row.get("Ureal.afkast %", 0)
+            afkast_dkk = row.get("Afkast DKK", 0)
+            pct_af_total = (vaerdi / total_value * 100) if total_value > 0 else 0
+
+            color = "green" if afkast_pct >= 0 else "red"
+            sign = "+" if afkast_pct >= 0 else ""
+
+            with st.container():
+                col1, col2, col3, col4 = st.columns([3, 2, 2, 2])
+                with col1:
+                    st.markdown(f"**{name}**")
+                    st.caption(f"{antal:.0f} stk · {pct_af_total:.1f}% af porteføljen")
+                with col2:
+                    st.metric("Værdi", f"{vaerdi:,.0f} DKK")
+                with col3:
+                    st.metric("Afkast", f"{sign}{afkast_pct:.1f}%", f"{afkast_dkk:,.0f} DKK")
+                with col4:
+                    st.metric("Kurs", f"{kurs:.2f}")
+                st.markdown("---")
 
         st.subheader("AI-analyse & kritik")
         st.markdown(generate_ai_analysis(df))
