@@ -419,6 +419,41 @@ if uploaded_file is not None:
 
         render_portfolio_insight(df, total_value)
 
+        # === NY SEKTION: INVESTERINGSIDÉER ===
+        st.subheader("Investeringsidéer baseret på din risiko")
+        st.caption("Konkrete forslag til sektorer, lande og typer af virksomheder – tilpasset din valgte risiko-profil. Baseret på typiske markedsanalyser (ikke rådgivning).")
+        
+        risk_level = st.session_state.get("risk_level", 5)
+        
+        if risk_level <= 3:
+            st.markdown("### Lav risiko (1-3)")
+            col1, col2 = st.columns(2)
+            with col1:
+                st.info("**Sektorer**  \n• Brede globale aktier (World ETF)  \n• Stabile udbytteaktier  \n• Defensive sektorer (sundhed, forsyning)")
+            with col2:
+                st.info("**Lande / regioner**  \n• Udviklede markeder (USA, Europa, Japan)  \n• Lav eksponering mod emerging markets")
+            st.success("**Eksempler på typer**  \nGlobale ETF’er, store stabile banker, udbyttebetalende selskaber. Fokus på forudsigelighed.")
+            
+        elif risk_level <= 6:
+            st.markdown("### Moderat risiko (4-6)")
+            col1, col2 = st.columns(2)
+            with col1:
+                st.info("**Sektorer**  \n• Teknologi (kvalitetsaktier)  \n• Finans  \n• Industri  \n• Sundhed")
+            with col2:
+                st.info("**Lande / regioner**  \n• Global eksponering  \n• Begrænset emerging markets (f.eks. Indien via HDFC)")
+            st.success("**Eksempler på typer**  \nDin nuværende blanding passer godt. Du kan supplere med kvalitets-teknologi eller holde status quo.")
+            
+        else:
+            st.markdown("### Høj risiko (7-10)")
+            col1, col2 = st.columns(2)
+            with col1:
+                st.info("**Sektorer**  \n• Teknologi & AI  \n• Emerging markets  \n• Vækstaktier  \n• Energi / grøn omstilling")
+            with col2:
+                st.info("**Lande / regioner**  \n• Indien (som din HDFC)  \n• Andre emerging markets  \n• USA teknologi  \n• Asien")
+            st.success("**Eksempler på typer**  \nFlere enkeltaktier i vækstsektorer, emerging market-banker eller teknologi-ETF’er. Forvent større udsving, men også højere potentiale.")
+        
+        st.warning("**Vigtigt:** Dette er generelle idéer baseret på din risiko-profil og typiske markedsforhold. Altid gør din egen research – det er ikke investeringsrådgivning.")
+
         # === AKTIE-SPECIFIK RISIKO (omformuleret) ===
         st.subheader("Risiko på dine enkelte positioner")
         st.caption("Her ser du, hvor stabil eller volatil hver enkelt position er – og hvad du skal holde øje med.")
