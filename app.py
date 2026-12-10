@@ -3,10 +3,20 @@ import pandas as pd
 import plotly.express as px
 from datetime import datetime
 
-st.set_page_config(page_title="Investering AI – Din portefølje assistent", page_icon="📈", layout="wide")
+st.set_page_config(page_title="Investering AI", page_icon="📈", layout="wide")
+
+# Custom CSS for renere look
+st.markdown("""
+<style>
+    .main {background-color: #0e1117;}
+    .stMetric {background-color: #1e2130; padding: 15px; border-radius: 10px;}
+    div[data-testid="stMetricValue"] {font-size: 1.8rem;}
+    .stExpander {background-color: #1e2130; border-radius: 10px;}
+</style>
+""", unsafe_allow_html=True)
 
 st.title("📈 Investering AI")
-st.caption("AI gør arbejdet – du investerer nemt. Upload din Nordnet-CSV og få analyse, risiko og nyheder.")
+st.caption("Din personlige AI-assistent til portefølje, risiko og nyheder")
 
 # Sidebar
 with st.sidebar:
@@ -15,9 +25,9 @@ with st.sidebar:
     st.info("Hent den fra Nordnet → Min økonomi → Depotoversigt → Download (pil ned ved Børshandlede)")
     st.markdown("---")
     st.markdown("**Næste features**")
-    st.markdown("- Live nyheder + AI konklusioner")
-    st.markdown("- Specifikke risiko-vurderinger pr. aktie")
-    st.markdown("- Anbefalinger til de næste år")
+    st.markdown("- Live nyheder")
+    st.markdown("- Aktie-specifik risiko")
+    st.markdown("- Bedre anbefalinger")
 
 def parse_nordnet_csv(file):
     encodings = ["utf-16", "utf-16-le", "utf-8", "latin1", "cp1252", "iso-8859-1"]
@@ -29,13 +39,11 @@ def parse_nordnet_csv(file):
                 file.seek(0)
                 df = pd.read_csv(file, sep=sep, decimal=",", encoding=enc)
                 df.columns = df.columns.str.strip()
-                # Tjek om vi har de vigtige kolonner
                 if "Navn" in df.columns and ("Værdi DKK" in df.columns or "Værdi" in df.columns):
                     return df
             except Exception:
                 continue
     
-    # Sidste forsøg med default
     try:
         file.seek(0)
         df = pd.read_csv(file, sep="\t", decimal=",")
@@ -44,6 +52,22 @@ def parse_nordnet_csv(file):
     except Exception as e:
         st.error(f"Kunne ikke læse filen: {e}")
         return None
+
+def clean_numbers(df):
+    """Rens tal kun hvis de er strings med dansk formatering"""
+    for col in ["Antal", "Værdi DKK", "Ureal.afkast %", "Afkast DKK", "Seneste kurs"]:
+        if col in df.columns:
+            # Hvis det allerede er tal, gør intet
+            if pd.api.types.is_numeric_dtype(df[col]):
+                continue
+            # Ellers rens dansk formatering
+            df[col] = (
+                df[col].astype(str)
+                .str.replace(".", "", regex=False)   # fjern tusindtalsseparator
+                .str.replace(",", ".", regex=False)  # decimal komma → punktum
+            )
+            df[col] = pd.to_numeric(df[col], errors="coerce")
+    return df
 
 def generate_ai_analysis(df):
     if df is None or df.empty:
@@ -56,7 +80,7 @@ def generate_ai_analysis(df):
         value = row.get("Værdi DKK", 0)
         pct = (value / total_value * 100) if total_value > 0 else 0
         ret = row.get("Ureal.afkast %", 0)
-        holdings.append(f"- {name}: {pct:.1f}% af porteføljen (afkast: {ret:.1f}%)")
+        holdings.append(f"- **{name}**: {pct:.1f}% af porteføljen (afkast: {ret:.1f}%)")
     
     holdings_text = "\n".join(holdings)
     
@@ -68,24 +92,22 @@ def generate_ai_analysis(df):
 **Holdings:**
 {holdings_text}
 
-**Overordnet vurdering:**
-Din portefølje er stadig i opbygningsfasen. Det er positivt, at du har en global ETF som kerne – det giver bred diversifikation med lave omkostninger.
+**Overordnet vurdering:**  
+Du har en fornuftig start med en global ETF som kerne og to enkeltaktier. Det er en klassisk core-satellite tilgang.
 
-**Risikovurdering:**
-- Risikoen er moderat til høj på grund af den relativt høje vægt i enkeltaktier.
-- Den globale ETF (Amundi Prime All Country) er en solid, lav-omkostnings kerne.
-- Enkeltaktierne (Danske Bank og HDFC) øger både potentiale og volatilitet.
+**Risikovurdering:**  
+Risikoen er moderat. Den globale ETF giver bred diversifikation, mens enkeltaktierne (Danske Bank og HDFC) øger både potentiale og volatilitet.
 
-**Til de næste par år:**
-Fortsæt med at bygge ETF’en op som fundament (gerne mod 60-70%). Enkeltaktierne kan være satellitter, men med løbende indskud er det vigtigt at holde koncentrationen nede.
+**Til de næste par år:**  
+Fortsæt med at bygge ETF’en op som fundament (gerne mod 60-70 %). Enkeltaktierne kan være satellitter.
 
-**Kritik & anbefalinger:**
-- God start med global eksponering.
-- Overvej at øge andelen af den billige ETF, efterhånden som du investerer mere.
-- Hold øje med HDFC – den er den mest volatile position og påvirkes af indisk økonomi og valuta.
-- Danske Bank er mere stabil, men stadig en enkeltaktie.
+**Kritik & anbefalinger:**  
+- God start med global eksponering.  
+- Overvej at øge andelen af den billige ETF, efterhånden som du investerer mere.  
+- Hold øje med HDFC – den er den mest volatile position.  
+- Danske Bank er mere stabil.
 
-**Vigtigt:** Dette er ikke investeringsrådgivning. AI-analyser er baseret på data og generelle mønstre – markedet kan altid overraske.
+**Vigtigt:** Dette er ikke investeringsrådgivning.
 """
     return analysis
 
@@ -94,12 +116,8 @@ if uploaded_file is not None:
     df = parse_nordnet_csv(uploaded_file)
     
     if df is not None and not df.empty:
+        df = clean_numbers(df)
         st.success("Portefølje indlæst!")
-        
-        # Clean numeric columns
-        for col in ["Antal", "Værdi DKK", "Ureal.afkast %", "Afkast DKK"]:
-            if col in df.columns:
-                df[col] = pd.to_numeric(df[col].astype(str).str.replace(".", "").str.replace(",", "."), errors="coerce")
         
         total_value = df["Værdi DKK"].sum()
         total_return = df["Afkast DKK"].sum() if "Afkast DKK" in df.columns else 0
@@ -111,30 +129,30 @@ if uploaded_file is not None:
         
         # Allocation chart
         if "Værdi DKK" in df.columns and "Navn" in df.columns:
-            fig = px.pie(df, values="Værdi DKK", names="Navn", title="Fordeling af portefølje")
+            fig = px.pie(df, values="Værdi DKK", names="Navn", title="Fordeling af portefølje", hole=0.4)
+            fig.update_layout(showlegend=True, height=400)
             st.plotly_chart(fig, use_container_width=True)
         
         # Holdings table
         st.subheader("Dine holdings")
         display_cols = [c for c in ["Navn", "Antal", "Seneste kurs", "Værdi DKK", "Ureal.afkast %", "Afkast DKK", "ISIN"] if c in df.columns]
-        st.dataframe(df[display_cols].style.format({
-            "Værdi DKK": "{:,.0f}",
-            "Ureal.afkast %": "{:.1f}%",
-            "Afkast DKK": "{:,.0f}"
-        }), use_container_width=True)
+        st.dataframe(
+            df[display_cols].style.format({
+                "Værdi DKK": "{:,.0f}",
+                "Ureal.afkast %": "{:.1f}%",
+                "Afkast DKK": "{:,.0f}",
+                "Seneste kurs": "{:.2f}"
+            }),
+            use_container_width=True
+        )
         
         # AI Analysis
         st.subheader("AI-analyse & risikovurdering")
         st.markdown(generate_ai_analysis(df))
         
-        # Placeholder for future AI stock-specific
-        st.subheader("Aktie-specifik risiko (kommer snart)")
-        st.info("Her vil AI give specifikke vurderinger omkring næste regnskab, volatilitet og nyhedsrisiko for hver aktie du ejer.")
-        
 else:
-    st.info("👆 Upload din Nordnet CSV i sidebaren for at komme i gang.")
+    st.info("Upload din Nordnet CSV i sidebaren for at komme i gang.")
     
-    # Demo / example
     st.subheader("Eksempel på hvad du får")
     st.markdown("""
     **Når du uploader din portefølje får du:**
@@ -142,10 +160,9 @@ else:
     - Fordelingsdiagram
     - AI-analyse af risiko og struktur
     - Anbefalinger og kritik til de næste år
-    - (Snart) Nyheder med AI-konklusioner om markeds påvirkning
     """)
 
-# News section (static for now – can be upgraded with real API)
+# News section
 st.markdown("---")
 st.subheader("📰 Seneste relevante nyheder + AI konklusioner")
 
