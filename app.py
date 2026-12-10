@@ -4,6 +4,7 @@ import plotly.express as px
 import feedparser
 from datetime import datetime
 import requests
+import yfinance as yf
 
 st.set_page_config(page_title="Investering AI", page_icon="📈", layout="wide")
 
@@ -38,7 +39,7 @@ def parse_nordnet_csv(file):
         return None
 
 def clean_numbers(df):
-    for col in ["Antal", "Værdi DKK", "Ureal.afkast %", "Afkast DKK", "Seneste kurs"]:
+    for col in ["Antal", "Værdi DKK", "Ureal.afkast %", "Afkast DKK", "Seneste kurs", "GAK"]:
         if col in df.columns:
             if pd.api.types.is_numeric_dtype(df[col]):
                 continue
@@ -123,7 +124,42 @@ def fetch_news():
             unique.append(n)
     return unique[:12]
 
-def analyze_impact(title):
+def get_ticker(name):
+    """Map navn til Yahoo Finance ticker"""
+    n = str(name).lower()
+    if "amundi" in n or "all country" in n or "world" in n:
+        return "WEBN.DE"  # Xetra
+    if "danske" in n:
+        return "DANSKE.CO"
+    if "hdfc" in n:
+        return "HDB"
+    return None
+
+@st.cache_data(ttl=300)  # 5 min cache
+def get_live_price(ticker):
+    try:
+        stock = yf.Ticker(ticker)
+        info = stock.info
+        price = info.get("regularMarketPrice") or info.get("currentPrice") or info.get("previousClose")
+        currency = info.get("currency", "DKK")
+        return price, currency
+    except Exception:
+        return None, None
+
+def get_dkk_rate(from_currency):
+    """Simpel valutakurs til DKK (kan forbedres)"""
+    if from_currency == "DKK":
+        return 1.0
+    try:
+        if from_currency == "EUR":
+            return yf.Ticker("EURDKK=X").info.get("regularMarketPrice", 7.46)
+        if from_currency == "USD":
+            return yf.Ticker("USDDKK=X").info.get("regularMarketPrice", 6.85)
+    except Exception:
+        pass
+    # Fallback
+    rates = {"EUR": 7.46, "USD": 6.85}
+    return rates.get(from_currency, 1.0)
     t = title.lower()
     if any(w in t for w in ["danske bank", "danske"]):
         return "Direkte relevant for din Danske Bank-position."
@@ -154,32 +190,60 @@ if uploaded_file is not None:
             fig = px.pie(df, values="Værdi DKK", names="Navn", hole=0.4, title="Fordeling")
             st.plotly_chart(fig, use_container_width=True)
 
-        st.subheader("Dine holdings")
-        # Visuel kort-layout i stedet for tabel
+        st.subheader("Dine holdings (live kurser)")
+        st.caption("Kurser opdateres live (ca. hvert 5. minut). Værdier og afkast er beregnet ud fra live kurs.")
+
+        live_total = 0
         for _, row in df.iterrows():
             name = str(row.get("Navn", "Ukendt"))
-            antal = row.get("Antal", 0)
-            kurs = row.get("Seneste kurs", 0)
-            vaerdi = row.get("Værdi DKK", 0)
-            afkast_pct = row.get("Ureal.afkast %", 0)
-            afkast_dkk = row.get("Afkast DKK", 0)
-            pct_af_total = (vaerdi / total_value * 100) if total_value > 0 else 0
+            antal = float(row.get("Antal", 0))
+            gak = float(row.get("GAK", 0)) if "GAK" in df.columns else 0
+            ticker = get_ticker(name)
+            
+            live_price = None
+            currency = "DKK"
+            if ticker:
+                live_price, currency = get_live_price(ticker)
+            
+            # Fallback til CSV-kurs hvis live fejler
+            if live_price is None:
+                live_price = float(row.get("Seneste kurs", 0))
+                currency = str(row.get("Valuta", "DKK"))
+            
+            # Konverter til DKK
+            rate = get_dkk_rate(currency)
+            live_price_dkk = live_price * rate
+            live_value = antal * live_price_dkk
+            live_total += live_value
+            
+            # Afkast
+            if gak > 0 and live_price > 0:
+                cost = antal * gak * rate  # groft estimat
+                afkast_dkk = live_value - cost
+                afkast_pct = (afkast_dkk / cost * 100) if cost > 0 else 0
+            else:
+                afkast_dkk = float(row.get("Afkast DKK", 0))
+                afkast_pct = float(row.get("Ureal.afkast %", 0))
 
-            color = "green" if afkast_pct >= 0 else "red"
+            pct_af_total = (live_value / total_value * 100) if total_value > 0 else 0
             sign = "+" if afkast_pct >= 0 else ""
 
             with st.container():
                 col1, col2, col3, col4 = st.columns([3, 2, 2, 2])
                 with col1:
                     st.markdown(f"**{name}**")
-                    st.caption(f"{antal:.0f} stk · {pct_af_total:.1f}% af porteføljen")
+                    live_badge = "🟢 Live" if ticker and live_price else "CSV"
+                    st.caption(f"{antal:.0f} stk · {pct_af_total:.1f}% · {live_badge}")
                 with col2:
-                    st.metric("Værdi", f"{vaerdi:,.0f} DKK")
+                    st.metric("Værdi", f"{live_value:,.0f} DKK")
                 with col3:
                     st.metric("Afkast", f"{sign}{afkast_pct:.1f}%", f"{afkast_dkk:,.0f} DKK")
                 with col4:
-                    st.metric("Kurs", f"{kurs:.2f}")
+                    st.metric("Kurs", f"{live_price:.2f} {currency}")
                 st.markdown("---")
+
+        if live_total > 0:
+            st.metric("Total værdi (live)", f"{live_total:,.0f} DKK")
 
         st.subheader("AI-analyse & kritik")
         st.markdown(generate_ai_analysis(df))
