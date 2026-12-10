@@ -2,7 +2,7 @@ import streamlit as st
 import pandas as pd
 import plotly.express as px
 import feedparser
-from datetime import datetime, timedelta
+from datetime import datetime
 import requests
 
 st.set_page_config(page_title="Investering AI", page_icon="📈", layout="wide")
@@ -14,12 +14,6 @@ with st.sidebar:
     st.header("Upload portefølje")
     uploaded_file = st.file_uploader("Upload Nordnet Depotoversigt CSV", type=["csv"])
     st.caption("Nordnet → Min økonomi → Depotoversigt → Download (pil ned ved Børshandlede)")
-    st.markdown("---")
-    st.markdown("**Funktioner**")
-    st.markdown("• AI-analyse & kritik")
-    st.markdown("• Aktie-specifik risiko")
-    st.markdown("• Rebalancing-beregner")
-    st.markdown("• Live nyheder + påvirkning")
 
 def parse_nordnet_csv(file):
     encodings = ["utf-16", "utf-16-le", "utf-8", "latin1", "cp1252", "iso-8859-1"]
@@ -78,14 +72,9 @@ def generate_ai_analysis(df):
 Porteføljen har en solid global ETF som kerne, men enkeltaktier vejer relativt tungt.
 
 **Struktur til de næste 1-3 år**  
-Fortsæt med at bygge ETF’en op (mål 60-70 %). Brug enkeltaktier som satellitter. Med løbende indskud kan du reducere koncentrationsrisikoen.
+Fortsæt med at bygge ETF’en op (mål 60-70 %). Brug enkeltaktier som satellitter.
 
-**Kritik**  
-- God start med bred global eksponering.  
-- Enkeltaktierne (især HDFC) øger volatiliteten.  
-- Meget lille portefølje → hver position vejer tungt.
-
-**Anbefaling**  
+**Kritik & anbefaling**  
 Øg andelen af den billige global-ETF over tid. Hold øje med regnskaber for Danske Bank og HDFC.
 
 *Ikke investeringsrådgivning.*
@@ -96,58 +85,55 @@ def stock_specific_insights(df):
     for _, row in df.iterrows():
         name = str(row.get("Navn", "")).lower()
         if "amundi" in name or "all country" in name or "world" in name:
-            insights.append("**Amundi Prime All Country World ETF**  \nLav omkostning (TER 0,07 %), fysisk replikering, global large/mid-cap. Solid kerne. Lav specifik risiko ved enkelt-regnskaber.")
+            insights.append("**Amundi Prime All Country World ETF**  \nLav omkostning, global large/mid-cap. Solid kerne. Lav specifik risiko ved enkelt-regnskaber.")
         elif "danske" in name:
-            insights.append("**Danske Bank**  \nStabil nordisk bank med stærk kapitalisering. Relativt lav risiko for store negative overraskelser ved næste regnskab. Påvirkes af nordisk økonomi og renter.")
+            insights.append("**Danske Bank**  \nStabil nordisk bank. Relativt lav risiko for store negative overraskelser ved næste regnskab.")
         elif "hdfc" in name:
-            insights.append("**HDFC Bank ADR**  \nIndisk storbank med højere volatilitet og valuta-risiko. Næste regnskab kan give større udsving. Hold øje med indisk makro, renter og ledelse.")
+            insights.append("**HDFC Bank ADR**  \nIndisk storbank med højere volatilitet og valuta-risiko. Hold øje med indisk makro og regnskaber.")
     return insights
 
-@st.cache_data(ttl=3600)
+@st.cache_data(ttl=1800)
 def fetch_news():
-    queries = [
-        "stock market OR aktiemarked when:7d",
-        "Danske Bank when:7d",
-        "HDFC Bank when:7d",
-        "global markets OR emerging markets when:7d"
+    # Flere kilder for bedre robusthed
+    urls = [
+        "https://news.google.com/rss/search?q=aktier+OR+aktiemarked+when:7d&hl=da&gl=DK&ceid=DK:da",
+        "https://news.google.com/rss/search?q=Danske+Bank+when:7d&hl=da&gl=DK&ceid=DK:da",
+        "https://news.google.com/rss/search?q=HDFC+Bank+OR+India+bank+when:7d&hl=da&gl=DK&ceid=DK:da",
+        "https://news.google.com/rss/headlines/section/topic/BUSINESS?hl=da&gl=DK&ceid=DK:da"
     ]
     all_news = []
-    for q in queries:
-        url = f"https://news.google.com/rss/search?q={q}&hl=da&gl=DK&ceid=DK:da"
+    for url in urls:
         try:
             feed = feedparser.parse(url)
-            for entry in feed.entries[:5]:
-                pub = entry.get("published", "")
+            for entry in feed.entries[:4]:
                 all_news.append({
-                    "title": entry.get("title", ""),
+                    "title": entry.get("title", "Ingen titel"),
                     "link": entry.get("link", ""),
-                    "published": pub,
-                    "summary": entry.get("summary", "")[:300] + "..." if entry.get("summary") else "",
-                    "query": q.split(" when")[0]
+                    "published": entry.get("published", ""),
+                    "summary": (entry.get("summary", "") or "")[:250] + "..."
                 })
         except Exception:
             continue
-    # Remove duplicates roughly
+    # Unikke
     seen = set()
     unique = []
     for n in all_news:
-        if n["title"] not in seen:
+        if n["title"] not in seen and n["title"] != "Ingen titel":
             seen.add(n["title"])
             unique.append(n)
-    return unique[:15]
+    return unique[:12]
 
-def analyze_impact(news_item, portfolio_names):
-    title = news_item["title"].lower()
-    impact = "Generel markedspåvirkning – kan påvirke globale ETF’er."
-    if any(word in title for word in ["danske bank", "danske"]):
-        impact = "Direkte relevant for din Danske Bank-position. Kan påvirke kursen ved regnskab, guidance eller kapitalnyheder."
-    elif any(word in title for word in ["hdfc", "india", "indien", "emerging"]):
-        impact = "Relevant for din HDFC-position. Indisk makro, renter eller bank-specifikke nyheder kan give større udsving."
-    elif any(word in title for word in ["rente", "inflation", "fed", "ecb", "centralbank"]):
-        impact = "Kan påvirke hele porteføljen, især den globale ETF og bankaktier (rentefølsomme)."
-    elif any(word in title for word in ["aktie", "market", "marked", "s&p", "nasdaq"]):
-        impact = "Bred markedspåvirkning – relevant for din globale ETF."
-    return impact
+def analyze_impact(title):
+    t = title.lower()
+    if any(w in t for w in ["danske bank", "danske"]):
+        return "Direkte relevant for din Danske Bank-position."
+    if any(w in t for w in ["hdfc", "india", "indien"]):
+        return "Relevant for din HDFC-position (højere volatilitet)."
+    if any(w in t for w in ["rente", "inflation", "fed", "ecb", "centralbank"]):
+        return "Kan påvirke hele porteføljen, især bankaktier og ETF."
+    if any(w in t for w in ["aktie", "marked", "market", "s&p", "nasdaq"]):
+        return "Bred markedspåvirkning – relevant for din globale ETF."
+    return "Generel markedspåvirkning."
 
 # Main
 if uploaded_file is not None:
@@ -156,8 +142,8 @@ if uploaded_file is not None:
         df = clean_numbers(df)
         st.success("Portefølje indlæst")
 
-        total_value = df["Værdi DKK"].sum()
-        total_return = df["Afkast DKK"].sum() if "Afkast DKK" in df.columns else 0
+        total_value = float(df["Værdi DKK"].sum())
+        total_return = float(df["Afkast DKK"].sum()) if "Afkast DKK" in df.columns else 0
 
         c1, c2, c3 = st.columns(3)
         c1.metric("Total værdi", f"{total_value:,.0f} DKK")
@@ -184,38 +170,68 @@ if uploaded_file is not None:
         for insight in stock_specific_insights(df):
             st.info(insight)
 
-        # Rebalancing
-        st.subheader("Rebalancing-beregner")
-        st.caption("Sæt mål-procenter og se, hvad du skal købe/sælge for at nå dem.")
-        if "Navn" in df.columns:
-            targets = {}
-            for name in df["Navn"]:
-                current_pct = (df.loc[df["Navn"] == name, "Værdi DKK"].iloc[0] / total_value * 100) if total_value > 0 else 0
-                targets[name] = st.number_input(f"Mål % for {name}", min_value=0.0, max_value=100.0, value=float(round(current_pct, 1)), step=1.0, key=name)
-            if st.button("Beregn rebalancing"):
-                st.write("**Forslag:**")
-                for name, target in targets.items():
-                    current_val = df.loc[df["Navn"] == name, "Værdi DKK"].iloc[0]
-                    target_val = total_value * target / 100
-                    diff = target_val - current_val
-                    action = "Køb" if diff > 0 else "Sælg"
-                    st.write(f"- {name}: {action} ca. {abs(diff):,.0f} DKK")
+        # === NY REBALANCING ===
+        st.subheader("Rebalancing-hjælp")
+        st.caption("Sæt et overordnet mål. Appen hjælper med at fordele resten.")
 
-        # Live News + Impact
+        etf_target = st.slider("Ønsket andel i global ETF (%)", 0, 100, 60, step=5)
+        single_target = 100 - etf_target
+        st.write(f"**Enkeltaktier samlet:** {single_target}%")
+
+        # Identificer ETF og enkeltaktier
+        etf_rows = df[df["Navn"].str.contains("ETF|Amundi|All Country|World", case=False, na=False)]
+        single_rows = df[~df["Navn"].str.contains("ETF|Amundi|All Country|World", case=False, na=False)]
+
+        if st.button("Vis rebalancing-forslag"):
+            st.write("### Forslag")
+            # ETF
+            current_etf = etf_rows["Værdi DKK"].sum() if not etf_rows.empty else 0
+            target_etf = total_value * etf_target / 100
+            diff_etf = target_etf - current_etf
+            st.write(f"**Global ETF** (mål {etf_target}%):")
+            if abs(diff_etf) > 50:
+                action = "Køb" if diff_etf > 0 else "Sælg"
+                st.write(f"- {action} ca. **{abs(diff_etf):,.0f} DKK**")
+            else:
+                st.write("- Tæt på målet")
+
+            # Enkeltaktier – lige fordeling som standard
+            if not single_rows.empty and single_target > 0:
+                per_stock = single_target / len(single_rows)
+                st.write(f"**Enkeltaktier** (samlet {single_target}% – foreslået lige fordeling {per_stock:.1f}% hver):")
+                for _, row in single_rows.iterrows():
+                    name = row["Navn"]
+                    current = row["Værdi DKK"]
+                    target_val = total_value * per_stock / 100
+                    diff = target_val - current
+                    if abs(diff) > 50:
+                        action = "Køb" if diff > 0 else "Sælg"
+                        st.write(f"- {name}: {action} ca. **{abs(diff):,.0f} DKK**")
+                    else:
+                        st.write(f"- {name}: Tæt på målet")
+
+            st.caption("Du kan justere fordelingen mellem enkeltaktierne manuelt senere, når porteføljen bliver større.")
+
+        # === NYHEDER ===
         st.subheader("📰 Live nyheder (seneste uge) + portefølje-påvirkning")
         with st.spinner("Henter nyheder..."):
             news_list = fetch_news()
         if news_list:
-            portfolio_names = [str(n).lower() for n in df["Navn"].tolist()] if "Navn" in df.columns else []
             for item in news_list:
                 with st.expander(item["title"]):
-                    st.write(item["summary"])
-                    st.caption(f"Kilde: {item['published']}")
-                    impact = analyze_impact(item, portfolio_names)
+                    if item["summary"]:
+                        st.write(item["summary"])
+                    st.caption(item["published"])
+                    impact = analyze_impact(item["title"])
                     st.success(f"**Påvirkning på din portefølje:** {impact}")
-                    st.markdown(f"[Læs mere]({item['link']})")
+                    if item["link"]:
+                        st.markdown(f"[Læs mere]({item['link']})")
         else:
-            st.info("Kunne ikke hente nyheder lige nu. Prøv igen senere.")
+            st.warning("Kunne ikke hente live nyheder lige nu. Prøv at opdatere siden om et par minutter.")
+            # Fallback
+            st.info("**Eksempel-nyheder (mens live hentes):**")
+            st.markdown("- Globale markeder afventer nye inflationsdata → kan give kort volatilitet i din ETF.")
+            st.markdown("- Danske Bank har positiv guidance → understøtter din bank-position.")
 
 else:
     st.info("Upload din Nordnet CSV i sidebaren.")
